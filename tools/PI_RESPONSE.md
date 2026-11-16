@@ -32,7 +32,10 @@ Gains increased from Kp=0.00144, Ki=0.288 for the next 25 -> 30 -> 25 V trial.
 Edit those values in `pi_init` and rebuild/reflash for a gain comparison.
 The script records the expected defaults as a note, not as firmware readback.
 
-- Channel A, 600 kHz (480 MHz / 600 kHz = 800 timer ticks), 40 ms control period.
+- Channel A, 300 kHz (480 MHz / 300 kHz = 1600 timer ticks), 1 ms control period.
+  Diagnostics remain at 40 ms or on a reference change.
+- At input current >=8.5 A, back off two duty units per fresh control sample;
+  the independent 9.5 A fault threshold remains unchanged.
 - Fractional integral retained unless applied duty differs from the request.
 - Duty limited to 0..700 (70%), with the existing 1 unit/ms ramp limiter.
 - Startup uses zero duty; the first hold includes the resulting ramp.
@@ -43,8 +46,9 @@ The script records the expected defaults as a note, not as firmware readback.
   telemetry older than 10 ms, Vin >35 V, Vout/bus >50 V, Iin >9.5 A,
   Iout >8 A, or either current below -10 A. Running Vin <4 V also stops it.
   These are conservative bench-test limits, not newly established board ratings.
-- Firmware stops after 180 s; the host restricts target holds to <=150 s total
-  to leave startup/setup/shutdown margin. STOP restores the entry frequency.
+- Firmware stops after 600 s to support the fixed-voltage efficiency warm-up
+  and staircase. The separate PI-response script still restricts target holds
+  to <=150 s total. STOP restores the entry frequency.
 
 Protocol: `pi_test` 0x12 with no payload; `pi_target` 0x13 with uint16
 little-endian millivolts; existing `measure_start` 0x11 releases startup.

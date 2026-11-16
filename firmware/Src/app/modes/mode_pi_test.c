@@ -10,10 +10,12 @@
 #include "command.h"
 #include <math.h>
 
-#define PI_TEST_FREQUENCY_HZ 600000U // 480 MHz / 600 kHz = 800 ticks.
+#define PI_TEST_FREQUENCY_HZ 300000U // 480 MHz / 300 kHz = 1600 ticks.
 #define PI_TEST_DUTY_MAX 700U
-#define PI_TEST_PERIOD_MS 40U
-#define PI_TEST_TIMEOUT_MS 180000U // Three minutes bounds an unattended test.
+#define PI_TEST_PERIOD_MS 1U // 1000 Hz control; current-source startup needs fast feedback.
+#define PI_TEST_DIAGNOSTIC_MS 40U // 25 Hz diagnostics preserve raw UART capacity.
+#define PI_TEST_CURRENT_BACKOFF_A 8.5f // 8 A source maximum +0.5 A, below the unchanged 9.5 A trip.
+#define PI_TEST_TIMEOUT_MS 600000U // 300 s warm-up + 76*2.5 s steps + startup fits in ten minutes.
 
 static control_config_t config = {
   .ramp_limit_enabled = true, .channel_a_enabled = true, .ramp_rate_per_ms = 1,
@@ -22,6 +24,7 @@ static pi_t pi;
 static bool owned, released, running, target_pending;
 static uint16_t target_mv, pending_mv, requested_duty;
 static uint32_t entered_ms, stable_ms, last_control_ms, last_sample_ms, previous_frequency;
+static uint32_t last_diagnostic_ms;
 static float min_v, max_v;
 static mppt_status_t status;
 
@@ -47,6 +50,7 @@ mode_request_result_t mode_pi_test_begin(void) {
   target_mv = pending_mv = requested_duty = 0U;
   status = (mppt_status_t){0};
   entered_ms = stable_ms = last_control_ms = HAL_GetTick();
+  last_diagnostic_ms = entered_ms;
   min_v = INFINITY;
   max_v = -INFINITY;
   previous_frequency = channel_by_id(CHANNEL_A)->pwm.frequency_hz;
@@ -133,6 +137,11 @@ mode_state_t mode_pi_test_service(bool stopping) {
       }
       // Increasing boost duty lowers input voltage: invert the PI error.
       requested_duty = (uint16_t)pi_update(&pi, ch->telem.vin_v * 1000.0f, target_mv, dt);
+      if (ch->telem.iin_a >= PI_TEST_CURRENT_BACKOFF_A) {
+        // Back off 2 units per fresh ms (0.2% duty), before the hard current trip.
+        requested_duty = ch->pwm.duty_applied > 2U ? ch->pwm.duty_applied - 2U : 0U;
+        pi_track(&pi, requested_duty);
+      }
       control_set_duty(CHANNEL_A, requested_duty);
     }
     status.target_mv = target_mv;
@@ -140,7 +149,10 @@ mode_state_t mode_pi_test_service(bool stopping) {
     status.power_w = ch->telem.vin_v * ch->telem.iin_a;
     status.compared_target_mv = target_mv;
     // MPD1 is reused for PI diagnostics; decisions counts applied reference changes.
-    measure_io_log_mppt(&status);
+    if ((status.flags & MPPT_UPDATED) || now - last_diagnostic_ms >= PI_TEST_DIAGNOSTIC_MS) {
+      measure_io_log_mppt(&status);
+      last_diagnostic_ms = now;
+    }
   }
   if (running) control_service(CHANNEL_A);
   return MODE_STATE_RUNNING;

@@ -18,6 +18,10 @@ enum {
   MEASURE_IV_DESCENDING = 64U,
   MEASURE_IV_COMPLETE = 128U,
   MEASURE_IV_VOLTAGE = 2048U, // Bits 8-10 remain the channel ID.
+  MEASURE_MPPT_CV = 16384U, // Non-IV combined mode.
+  MEASURE_CV_PHASE = 32768U, // Non-IV combined mode phase.
+  MEASURE_MPP_CV = 8192U, // Non-IV CV test; overlaps IV_CURRENT_RAMP only in IV mode.
+  MEASURE_EFFICIENCY = 4096U, // Non-IV mode identifier.
   MEASURE_IV_LIMITED = 4096U,
   MEASURE_IV_CURRENT_RAMP = 8192U,
   MEASURE_IV_DUTY_RAMP = 16384U,
@@ -39,6 +43,7 @@ typedef struct {
 } measure_sample_t;
 
 bool measure_io_begin(uint32_t channel);
+bool measure_io_begin_efficiency(uint32_t channel);
 struct mppt_status;
 void measure_io_log_mppt(const struct mppt_status *status);
 void measure_io_end(void);

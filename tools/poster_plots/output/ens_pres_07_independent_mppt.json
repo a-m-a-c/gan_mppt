@@ -1,0 +1,54 @@
+{
+  "capture": "C:\\Users\\angus\\workspace\\gan_mppt_firmware\\captures\\solar-best-off\\20261107-123221-667136_solar_five-best",
+  "processing": {
+    "trim_start_seconds": 2.5,
+    "trim_end_seconds": 3,
+    "auto_start_cutoff_mcu_s": 36.703,
+    "auto_cutoff_mcu_s": 51.197,
+    "note": "Auto-phase samples outside trim window excluded from plots and derived channel CSVs; raw capture unchanged."
+  },
+  "reference_start_mcu_s": 24.2,
+  "display_power_limits_w": [
+    60,
+    120
+  ],
+  "channels": {
+    "A": {
+      "active_points": 361,
+      "sweep_peak_w": 108.34939800000001,
+      "sweep_peak_v": 20.451,
+      "mean_tracked_power_w": 106.73914218005541
+    },
+    "B": {
+      "active_points": 361,
+      "sweep_peak_w": 85.31957999999999,
+      "sweep_peak_v": 16.395,
+      "mean_tracked_power_w": 84.94824187257618
+    },
+    "C": {
+      "active_points": 361,
+      "sweep_peak_w": 107.928237,
+      "sweep_peak_v": 20.253,
+      "mean_tracked_power_w": 106.3731197867036
+    },
+    "D": {
+      "active_points": 361,
+      "sweep_peak_w": 108.09913800000001,
+      "sweep_peak_v": 20.373,
+      "mean_tracked_power_w": 105.91298459279778
+    },
+    "E": {
+      "active_points": 361,
+      "sweep_peak_w": 89.788968,
+      "sweep_peak_v": 16.677,
+      "mean_tracked_power_w": 89.25333078116343
+    }
+  },
+  "text_scale": 2,
+  "figure_inches": [
+    12,
+    12
+  ],
+  "source_plot": "07_independent_mppt",
+  "footer_notes": false
+}

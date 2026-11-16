@@ -30,12 +30,17 @@ DIAGNOSTIC_RECORD = struct.Struct("<4sIIIiiIIHHIIH")
 DIAGNOSTIC_FIELDS = ("sequence", "time_us", "target_mv", "error_mv", "power_mw",
                      "age_ms", "decisions", "window_samples", "flags", "compared_target_mv", "dropped")
 DIAGNOSTIC_CSV_FIELDS = ("t_s", "t_host_s", *DIAGNOSTIC_FIELDS, "channel", "updated",
-                         "power_valid", "settled", "pi_tracking", "direction", "sequence_gap")
+                         "power_valid", "settled", "pi_tracking", "direction", "sequence_gap",
+                         "input_limited", "current_backoff", "cv_phase", "phase_transition", "input_target_mv")
 VALID, SWITCHING, FAULT, END, RESTORE_FAILED = 1, 2, 4, 8, 16
 IV_SWEEP, IV_DESCENDING, IV_COMPLETE = 32, 64, 128
 # Bits 6/7 have separate meanings when IV_SWEEP is clear.
 START_GATED, START_ACCEPTED = 64, 128
 PI_TEST = 2048
+EFFICIENCY = 4096
+MPP_CV = 8192
+MPPT_CV = 16384
+CV_PHASE = 32768
 IV_VOLTAGE, IV_LIMITED = 2048, 4096
 IV_CURRENT_RAMP = 8192
 IV_DUTY_RAMP = 16384
@@ -160,7 +165,12 @@ def record(port: str, seconds: float, output: Path, *, command: str = "measure",
                                "channel": "ABCDE"[(flags >> 8) & 7] if ((flags >> 8) & 7) < 5 else "?",
                                "updated": bool(flags & 1), "power_valid": bool(flags & 2),
                                "settled": bool(flags & 4), "pi_tracking": bool(flags & 8),
-                               "direction": 1 if flags & 16 else -1}
+                               "direction": 1 if flags & 16 else -1,
+                               "input_limited": bool(flags & 32) if command in ("mpp_cv", "mppt_cv") else "",
+                               "current_backoff": bool(flags & 64) if command in ("mpp_cv", "mppt_cv") else "",
+                               "cv_phase": bool(flags & 128) if command == "mppt_cv" else "",
+                               "phase_transition": bool(flags & 2048) if command == "mppt_cv" else "",
+                               "input_target_mv": sample["compared_target_mv"] if command == "mppt_cv" else ""}
                         if not row["power_valid"]:
                             row["power_mw"] = ""
                             row["compared_target_mv"] = ""
@@ -219,7 +229,7 @@ def record(port: str, seconds: float, output: Path, *, command: str = "measure",
                                 link.write(command_queue.get_nowait())
                         except Empty:
                             pass
-                    if (command in ("measure", "pi_test") and summary["samples"] and "start_command_s" not in summary
+                    if (command in ("measure", "pi_test", "efficiency", "mpp_cv", "mppt_cv") and summary["samples"] and "start_command_s" not in summary
                             and not summary["fault"] and not (stop_event and stop_event.is_set())
                             and (start_event is None or start_event.is_set())):
                         link.write(console.encode(console.OPCODES["measure_start"]))

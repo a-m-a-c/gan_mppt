@@ -15,6 +15,9 @@
 #define STALE_TIMEOUT_MS 30U
 #define DRAIN_TIMEOUT_MS 250U
 #define ADC_FAST 0xB000U
+#define ADC_EFFICIENCY 0xBB6AU // 2 * 1052 us * 16 averages = 33.664 ms.
+static uint16_t adc_config;
+static uint32_t sample_period_us, settle_ms, stale_ms;
 #define QUEUE_SIZE 16U
 #define PACKET_SIZE 46U
 
@@ -228,6 +231,10 @@ static uint16_t reg16(void) {
 
 bool measure_io_begin(uint32_t selected_channel) {
   if (state != IO_IDLE || selected_channel >= CHANNEL_COUNT) return false;
+  adc_config = ADC_FAST;
+  sample_period_us = SAMPLE_PERIOD_US;
+  settle_ms = 1U;
+  stale_ms = STALE_TIMEOUT_MS;
   channel = selected_channel;
   for (uint32_t i = 0U; i < 2U; i++) {
     devices[i] = (ina228_t){.i2c = &hi2c1, .address = (uint8_t)(0x40U + 2U * channel + i),
@@ -248,6 +255,15 @@ bool measure_io_begin(uint32_t selected_channel) {
   xfer = XFER_IDLE;
   phase_ms = HAL_GetTick();
   state = IO_HANDOVER;
+  return true;
+}
+
+bool measure_io_begin_efficiency(uint32_t selected_channel) {
+  if (!measure_io_begin(selected_channel)) return false;
+  adc_config = ADC_EFFICIENCY;
+  sample_period_us = 40000U; // 25 Hz, longer than the 33.664 ms conversion cycle.
+  settle_ms = 40U;
+  stale_ms = 120U; // Three missing 40 ms observations.
   return true;
 }
 
@@ -331,11 +347,11 @@ void measure_io_service(void) {
     case IO_CONFIGURE:
       if (done) { state = IO_VERIFY; return; }
       dirty[step] = true;
-      transfer(step, 0x01U, true, ADC_FAST, 2U);
+      transfer(step, 0x01U, true, adc_config, 2U);
       break;
     case IO_VERIFY:
       if (done) {
-        if (reg16() != ADC_FAST) { fault(); return; }
+        if (reg16() != adc_config) { fault(); return; }
         if (++step == 2U) { state = IO_SETTLE; phase_ms = now; }
         else state = IO_CONFIGURE;
         return;
@@ -343,15 +359,15 @@ void measure_io_service(void) {
       transfer(step, 0x01U, false, 0U, 2U);
       break;
     case IO_SETTLE:
-      if (now - phase_ms < 1U) return;
+      if (now - phase_ms < settle_ms) return;
       if (now_us == 0U) { fault(); return; }
       state = IO_ACQUIRE;
       step = 0U;
-      sample_start_us = now_us - SAMPLE_PERIOD_US;
+      sample_start_us = now_us - sample_period_us;
       last_sample_ms = now;
       break;
     case IO_ACQUIRE: {
-      if (now - last_sample_ms > STALE_TIMEOUT_MS) { fault(); return; }
+      if (now - last_sample_ms > stale_ms) { fault(); return; }
       if (done) {
         ina228_quantity_t quantity = (step % 2U == 0U) ? INA228_QTY_BUS_VOLTAGE : INA228_QTY_CURRENT;
         float value = ina228_decode(&devices[step / 2U], quantity, raw);
@@ -373,7 +389,7 @@ void measure_io_service(void) {
         }
       }
       if (step == 0U) {
-        if ((uint32_t)(now_us - sample_start_us) < SAMPLE_PERIOD_US) return;
+        if ((uint32_t)(now_us - sample_start_us) < sample_period_us) return;
         sample_start_us = now_us;
         sample_start_ms = now;
       }

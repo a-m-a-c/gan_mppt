@@ -1,0 +1,37 @@
+{
+  "capture": "C:\\Users\\angus\\workspace\\gan_mppt_firmware\\captures\\solar-best-off\\20261107-142753-868030_shading",
+  "complete": false,
+  "first_host_s": 0.0062867999949958175,
+  "last_host_s": 116.53278589999536,
+  "samples": 23306,
+  "smoothing": "None",
+  "channels": {
+    "A": {
+      "min_power_w": 0.0,
+      "max_power_w": 149.007133
+    },
+    "B": {
+      "min_power_w": 0.0,
+      "max_power_w": 118.04850199999998
+    },
+    "C": {
+      "min_power_w": 0.0,
+      "max_power_w": 150.041023
+    },
+    "D": {
+      "min_power_w": 0.0,
+      "max_power_w": 150.882467
+    },
+    "E": {
+      "min_power_w": -10.786203,
+      "max_power_w": 124.113888
+    }
+  },
+  "text_scale": 2,
+  "figure_inches": [
+    12,
+    12
+  ],
+  "source_plot": "08_shading_recovery",
+  "footer_notes": false
+}

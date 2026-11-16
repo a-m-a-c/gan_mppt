@@ -217,6 +217,56 @@ class CombinedTests(unittest.TestCase):
             self.assertEqual(len(capture.call_args.args[2]), 16)
             self.assertEqual(capture.call_args.kwargs["final_hold_s"], 20)
 
+    def test_cli_opens_psu_before_scope_and_shares_manager(self):
+        import wavesurfer
+        events = []
+        supply = Mock()
+        supply.__enter__ = Mock(side_effect=lambda: (events.append('psu'), supply)[1])
+        supply.__exit__ = Mock(side_effect=lambda *args: events.append('psu_close'))
+        scope = Mock()
+        scope.close.side_effect = lambda: events.append('scope_close')
+        def open_scope(resource, *, manager):
+            self.assertEqual(events, ['psu'])
+            self.assertIs(manager, supply._manager)
+            events.append('scope')
+            return scope
+        result = dict(measurement={}, complete=True, output_off_confirmed=True,
+                      data_quality={}, folder='mock')
+        with patch.object(sys, 'argv', ['measure_mppt_profile.py', '--port', 'MOCK', '--scope']), \
+                patch.object(combined.SPS5162X, 'open', return_value=supply), \
+                patch.object(wavesurfer.WaveSurfer, 'open', side_effect=open_scope), \
+                patch.object(combined, 'capture', return_value=result):
+            self.assertEqual(combined.main(), 0)
+        self.assertEqual(events, ['psu', 'scope', 'scope_close', 'psu_close'])
+
+    def test_scope_armed_before_source_and_saved_after_shutdown(self):
+        scope = Mock()
+        def arm(duration):
+            self.assertFalse(self.instrument.output)
+            self.assertAlmostEqual(duration, .09)
+        def save(folder):
+            self.assertFalse(self.instrument.output)
+            self.assertTrue((folder / 'measure.json').exists())
+            return {'complete': True}
+        scope.arm.side_effect = arm
+        scope.save_capture.side_effect = save
+        with tempfile.TemporaryDirectory() as directory:
+            result, link = self.run_capture(directory, scope=scope, make_plots=False)
+            self.assertTrue(result['complete'])
+            self.assertTrue(result['scope']['complete'])
+            self.assert_stopped(result, link)
+        scope.arm.assert_called_once()
+        scope.save_capture.assert_called_once()
+
+    def test_scope_failure_preserves_shutdown_and_marks_run_incomplete(self):
+        scope = Mock()
+        scope.save_capture.side_effect = TimeoutError('No new acquisition')
+        with tempfile.TemporaryDirectory() as directory:
+            result, link = self.run_capture(directory, scope=scope, make_plots=False)
+            self.assertFalse(result['complete'])
+            self.assertIn('No new acquisition', result['scope_error'])
+            self.assert_stopped(result, link)
+
     def test_ignored_start_command_times_out_and_stops_both_devices(self):
         self.steps = [current_profile.CurrentStep(0, .5), current_profile.CurrentStep(.2, 1)]
         with tempfile.TemporaryDirectory() as directory, patch.object(combined, "MPPT_START_TIMEOUT_S", .05):

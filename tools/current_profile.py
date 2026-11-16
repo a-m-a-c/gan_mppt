@@ -108,7 +108,8 @@ def run_current_profile(supply: SPS5162X, steps: list[CurrentStep], *,
                         capture_folder: Path | None = None, clock_origin: float | None = None,
                         stop_event: Event | None = None, make_plots: bool = True,
                         on_setpoint: Callable[[CurrentStep], None] | None = None,
-                        on_complete: Callable[[], None] | None = None) -> dict:
+                        on_complete: Callable[[], None] | None = None,
+                        finish_event: Event | None = None) -> dict:
     steps = list(steps)
     voltage = validate_profile(steps, voltage_limit_v, supply.max_voltage_v,
                                supply.max_current_a, final_hold_s, max_lateness_s)
@@ -176,7 +177,14 @@ def run_current_profile(supply: SPS5162X, steps: list[CurrentStep], *,
                     writer = csv.DictWriter(handle, fieldnames=row.keys()); writer.writeheader()
                 writer.writerow(row); handle.flush()
                 summary["samples"] += 1
-            wait_until(origin + steps[-1].time_s + final_hold_s)
+            deadline = origin + steps[-1].time_s + final_hold_s
+            if finish_event is None:
+                wait_until(deadline)
+            else:
+                while time.monotonic() < deadline and not finish_event.is_set():
+                    wait_until(min(deadline, time.monotonic() + 0.05))
+                check_stop()
+                summary["finished_on_event"] = finish_event.is_set()
             if on_complete is not None:
                 on_complete()
             summary["complete"] = True

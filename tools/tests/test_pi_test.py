@@ -91,6 +91,40 @@ class PiTests(unittest.TestCase):
             self.assertTrue(all(p["settling_s"] is not None for p in result["phases"]))
             self.assertTrue((folder / "pi_response.svg").exists())
 
+    def test_efficiency_capture_protocol(self):
+        class EfficiencyLink(PiLink):
+            def write(self, data):
+                op = {0x14: 0x12, 0x15: 0x13}.get(data[0], data[0])
+                super().write(bytes([op]) + data[1:])
+
+            def read(self, size):
+                packet = super().read(size)
+                if not packet:
+                    return packet
+                n = measure.RECORD.size
+                values = list(measure.RECORD.unpack(packet[:n]))
+                values[9] = (values[9] & ~measure.PI_TEST) | measure.EFFICIENCY
+                raw = measure.RECORD.pack(*values)
+                return raw[:-2] + binascii.crc_hqx(raw[:-2], 0xFFFF).to_bytes(2, 'little') + packet[n:]
+
+        instrument = Instrument()
+        supply = SPS5162X(Mock(), instrument, instrument.identity, 8, 35)
+        link = EfficiencyLink(instrument)
+        sequence = TargetSequence([27], 1, efficiency=True)
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(measure.serial, 'Serial', return_value=link):
+            result = script.runner.capture(supply, 'MOCK', [script.CurrentStep(0, 8)],
+                output_dir=Path(directory), voltage_limit_v=30, final_hold_s=1,
+                pre_seconds=.02, post_seconds=.01, make_plots=False,
+                capture_command='efficiency', command_queue=sequence.queue,
+                on_measurement_sample=sequence.sample, on_diagnostic=sequence.diagnostic,
+                startup_ready=sequence.ready)
+            self.assertTrue(result['complete'], result)
+            self.assertTrue(result['output_off_confirmed'])
+            self.assertTrue(link.end_seen)
+            self.assertLess(result['pwm_stop_confirmed_s'], result['profile']['output_off_s'])
+            self.assertEqual(sequence.acknowledged, 0)
+
     def test_missing_end_still_turns_source_off_and_fails(self):
         instrument = Instrument()
         supply = SPS5162X(Mock(), instrument, instrument.identity, 8, 35)
@@ -125,6 +159,27 @@ class PiTests(unittest.TestCase):
                 args += ["-I", str(root / "firmware" / p)]
             args += [str(root / p) for p in ["tools/tests/pi_test_harness.c",
                 "firmware/Src/app/modes/mode_pi_test.c", "firmware/Src/app/control/control_helpers/pi.c"]]
+            binary = tmp / "pi_test.exe"
+            args += ["-lm", "-o", str(binary)]
+            built = subprocess.run(args, capture_output=True, text=True)
+            self.assertEqual(built.returncode, 0, built.stderr)
+            run = subprocess.run([str(binary)], capture_output=True, text=True, timeout=10)
+            self.assertEqual(run.returncode, 0, run.stderr)
+
+    def test_efficiency_firmware(self):
+        compiler = shutil.which("gcc")
+        if not compiler:
+            self.skipTest("Host GCC unavailable")
+        root = Path(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory() as directory:
+            tmp = Path(directory)
+            (tmp / "main.h").write_text('#include <stdint.h>\nuint32_t HAL_GetTick(void);\n')
+            args = [compiler, "-std=c11", "-Wall", "-Wextra", "-Werror", "-I", str(tmp)]
+            for p in ["Inc", "Inc/app", "Inc/app/modes", "Inc/drivers", "Inc/app/control",
+                      "Inc/app/control/controllers", "Inc/app/control/control_helpers"]:
+                args += ["-I", str(root / "firmware" / p)]
+            args += [str(root / p) for p in ["tools/tests/efficiency_harness.c",
+                "firmware/Src/app/modes/mode_efficiency.c", "firmware/Src/app/control/control_helpers/pi.c"]]
             binary = tmp / "pi_test.exe"
             args += ["-lm", "-o", str(binary)]
             built = subprocess.run(args, capture_output=True, text=True)

@@ -7,6 +7,10 @@
 #include "serial.h"
 #include "mode_manual_duty.h"
 #include "mode_pi_test.h"
+#include "mode_single_channel_mpp_cv.h"
+#include "mode_single_channel_mppt_cv.h"
+#include "mode_efficiency.h"
+#include "mode_solar_five.h"
 
 #define NUM_COMMAND_SLOTS 14
 
@@ -28,7 +32,15 @@ typedef enum {
   OP_MANUAL_DUTY_SET = 0x10,
   OP_SYSTEM_COMMAND_START_MEASURE = 0x11,
   OP_RUN_PI_TEST = 0x12,
-  OP_PI_TEST_TARGET = 0x13
+  OP_PI_TEST_TARGET = 0x13,
+  OP_RUN_EFFICIENCY = 0x14,
+  OP_EFFICIENCY_TARGET = 0x15,
+  OP_RUN_SOLAR_FIVE = 0x16,
+  OP_RUN_SOLAR_SELECTED = 0x17,
+  OP_RUN_MPP_CV = 0x18,
+  OP_MPP_CV_TARGET = 0x19,
+  OP_RUN_MPPT_CV = 0x1A,
+  OP_MPPT_CV_TARGET = 0x1B
 } serial_opcode_t;
 
 static mode_t pending_mode;
@@ -37,6 +49,42 @@ static bool system_command_received_register[NUM_COMMAND_SLOTS];
 
 static void accept_serial_command(transport_frame_t *frame) {
   switch (frame->op) {
+    case OP_RUN_SOLAR_SELECTED:
+      if (frame->len == 7U && !system_command_received_register[SYSTEM_COMMAND_STOP] &&
+          mode_solar_five_configure_channels((uint16_t)frame->data[0] | ((uint16_t)frame->data[1] << 8),
+            (uint16_t)frame->data[2] | ((uint16_t)frame->data[3] << 8),
+            (uint16_t)frame->data[4] | ((uint16_t)frame->data[5] << 8), frame->data[6])) pending_mode = MODE_SOLAR_FIVE;
+      break;
+    case OP_RUN_SOLAR_FIVE:
+      if (frame->len == 6U && !system_command_received_register[SYSTEM_COMMAND_STOP] &&
+          mode_solar_five_configure((uint16_t)frame->data[0] | ((uint16_t)frame->data[1] << 8),
+            (uint16_t)frame->data[2] | ((uint16_t)frame->data[3] << 8),
+            (uint16_t)frame->data[4] | ((uint16_t)frame->data[5] << 8))) pending_mode = MODE_SOLAR_FIVE;
+      break;
+    case OP_RUN_EFFICIENCY:
+      if (frame->len == 0U && !system_command_received_register[SYSTEM_COMMAND_STOP])
+        pending_mode = MODE_EFFICIENCY;
+      break;
+    case OP_EFFICIENCY_TARGET:
+      if (frame->len == 2U && !system_command_received_register[SYSTEM_COMMAND_STOP])
+        (void)mode_efficiency_set_target((uint16_t)frame->data[0] | ((uint16_t)frame->data[1] << 8));
+      break;
+    case OP_RUN_MPPT_CV:
+      if (frame->len == 0U && !system_command_received_register[SYSTEM_COMMAND_STOP])
+        pending_mode = MODE_SINGLE_CHANNEL_MPPT_CV;
+      break;
+    case OP_MPPT_CV_TARGET:
+      if (frame->len == 2U && !system_command_received_register[SYSTEM_COMMAND_STOP])
+        (void)mode_single_channel_mppt_cv_set_target((uint16_t)frame->data[0] | ((uint16_t)frame->data[1] << 8));
+      break;
+    case OP_RUN_MPP_CV:
+      if (frame->len == 0U && !system_command_received_register[SYSTEM_COMMAND_STOP])
+        pending_mode = MODE_SINGLE_CHANNEL_MPP_CV;
+      break;
+    case OP_MPP_CV_TARGET:
+      if (frame->len == 2U && !system_command_received_register[SYSTEM_COMMAND_STOP])
+        (void)mode_single_channel_mpp_cv_set_target((uint16_t)frame->data[0] | ((uint16_t)frame->data[1] << 8));
+      break;
     case OP_RUN_PI_TEST:
       if (frame->len == 0U && !system_command_received_register[SYSTEM_COMMAND_STOP])
         pending_mode = MODE_PI_TEST;

@@ -44,8 +44,9 @@ static mode_state_t step(unsigned ms, float vin) {
 }
 static void setup(void) {
   mode_pi_test_end(); now = 0; starts = 0; fault = start = false;
-  channel_a.pwm.frequency_hz = 300000; sys.vbus_mv = 46000;
+  channel_a.pwm.frequency_hz = 500000; sys.vbus_mv = 46000;
   assert(mode_pi_test_begin() == MODE_INIT_OK);
+  assert(channel_a.pwm.frequency_hz == 300000);
 }
 int main(void) {
   assert(!mode_pi_test_set_target(25000));
@@ -64,11 +65,19 @@ int main(void) {
   assert(mode_pi_test_set_target(27000)); step(40, 26);
   assert(diagnostic.target_mv == 27000 && diagnostic.error_mv == -1000);
   assert(channel_a.pwm.duty_applied < old);
+  old = channel_a.pwm.duty_applied;
+  now++; channel_a.telem.tick_ms = now; channel_a.telem.iin_a = 8.6f;
+  assert(mode_pi_test_service(false) == MODE_STATE_RUNNING);
+  assert(channel_a.pwm.duty_applied == (old > 2U ? old - 2U : 0U));
   assert(mode_pi_test_service(true) == MODE_STATE_EXIT);
-  assert(!owned && channel_a.pwm.frequency_hz == 300000 && !mode_pi_test_set_target(25000));
+  assert(!owned && channel_a.pwm.frequency_hz == 500000 && !mode_pi_test_set_target(25000));
   setup(); fault = true; assert(step(1,30) == MODE_STATE_FAULTED); assert(!owned);
   setup(); step(1,30); now += 11; assert(mode_pi_test_service(false) == MODE_STATE_FAULTED);
-  setup(); assert(step(180000,30) == MODE_STATE_FAULTED);
+  setup(); assert(step(599999,30) == MODE_STATE_RUNNING);
+  assert(step(1,30) == MODE_STATE_FAULTED);
+  assert(!owned && channel_a.pwm.frequency_hz == 500000);
   setup(); assert(step(1,NAN) == MODE_STATE_FAULTED);
+  setup(); step(1,30); channel_a.telem.iin_a = 9.6f;
+  assert(mode_pi_test_service(false) == MODE_STATE_FAULTED);
   puts("PI mode checks passed");
 }

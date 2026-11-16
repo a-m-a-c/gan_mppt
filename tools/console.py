@@ -37,13 +37,22 @@ OPCODES = {
     "measure_start": 0x11,
     "pi_test": 0x12,
     "pi_target": 0x13,
+    "efficiency": 0x14,
+    "efficiency_target": 0x15,
+    "solar_five": 0x16,
+    "solar_selected": 0x17,
+    "mpp_cv": 0x18,
+    "mpp_cv_target": 0x19,
+    "mppt_cv": 0x1A,
+    "mppt_cv_target": 0x1B,
 }
 
 MANUAL_DUTY_SET_OPCODE = 0x10
 MANUAL_DUTY_MAX = 850
 # Optional status packet; the existing ordered telemetry set stays unchanged.
 STATUS_STREAM = {0xB0: ("manual_duty_target", 2, False),
-                 0xB1: ("manual_duty_fault", 8, False)}
+                 0xB1: ("manual_duty_fault", 8, False),
+                 0xB2: ("solar_status", 8, False)}
 
 # Codes and value units: mode_manual_duty.h. Values are frozen before shutdown.
 MANUAL_FAULTS = (
@@ -128,7 +137,7 @@ class StreamSet:
         self.pending = {}
 
     def feed(self, name: str, value: int | None) -> dict | None:
-        if name in ("manual_duty_target", "manual_duty_fault"):
+        if name in ("manual_duty_target", "manual_duty_fault", "solar_status"):
             return None
         if name == STREAM_FIRST:
             self.pending = {}

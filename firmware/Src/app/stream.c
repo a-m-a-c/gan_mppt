@@ -4,13 +4,14 @@
 #include "channel.h"
 #include "serial.h"
 #include "mode_manual_duty.h"
+#include "mode_solar_five.h"
 #include <stdint.h>
 #include <stdbool.h>
 #include <math.h>
 
 // 160 bytes * 10 bits / 921600 baud = 1.74 ms per set; 5 ms leaves headroom.
 #define STREAM_PERIOD_MS 5U
-#define STREAM_PACKET_COUNT 28U
+#define STREAM_PACKET_COUNT 29U
 
 // [id:u8][size:u8][data:little endian]. Columns: vin, iin, vout, iout, duty.
 static const uint8_t channel_ids[CHANNEL_COUNT][5] = {
@@ -24,6 +25,7 @@ static const uint8_t channel_ids[CHANNEL_COUNT][5] = {
 static uint32_t last_send_ms;
 static uint8_t next_packet;
 static uint32_t vbus_mv;
+static uint64_t solar_status;
 static chan_telem_t telem[CHANNEL_COUNT];
 static uint16_t duty[CHANNEL_COUNT];
 
@@ -48,6 +50,12 @@ static uint32_t amps_to_ma(float a, bool valid) {
 
 static bool send_packet(uint8_t index) {
   uint8_t payload[4];
+  if (index == 28U) {
+    uint8_t status[8];
+    put_u32(status, (uint32_t)solar_status);
+    put_u32(status + 4, (uint32_t)(solar_status >> 32));
+    return serial_send(0xB2U, status, 8U);
+  }
   if (index == 27U) {
     const manual_fault_t *fault = mode_manual_duty_fault();
     uint8_t status[8];
@@ -104,6 +112,7 @@ void stream_service(void) {
     last_send_ms = now;
     next_packet = 0;
     vbus_mv = sys.vbus_mv;
+    solar_status = mode_solar_five_status();
     telem[CHANNEL_A] = channel_a.telem;
     telem[CHANNEL_B] = channel_b.telem;
     telem[CHANNEL_C] = channel_c.telem;

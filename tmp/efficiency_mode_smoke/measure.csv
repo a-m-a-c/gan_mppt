@@ -1,0 +1,2 @@
+t_s,t_host_s,sequence,time_us,span_us,vin_mv,iin_ma,vout_mv,iout_ma,duty,flags,dropped,errors,channel,valid,switching,fault,end,restore_failed,sequence_gap
+4.1e-05,0.0028981000068597496,0,41,0,,,,,0,4168,0,0,A,False,False,False,True,False,0

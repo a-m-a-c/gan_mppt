@@ -61,12 +61,16 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Src/app/app.c
     Src/app/check.c
     Src/app/status.c
-    Src/app/modes/mode.c
+    Src/app/mode.c
     Src/app/command.c
     Src/app/stream.c
     Src/app/modes/mode_auto.c
     Src/app/modes/mode_measure.c
     Src/app/modes/mode_pi_test.c
+    Src/app/modes/mode_single_channel_mpp_cv.c
+    Src/app/modes/mode_single_channel_mppt_cv.c
+    Src/app/modes/mode_efficiency.c
+    Src/app/modes/mode_solar_five.c
     Src/app/modes/mode_measure_iv_sweep.c
     Src/app/modes/mode_manual_duty.c
     Src/drivers/measure_io.c

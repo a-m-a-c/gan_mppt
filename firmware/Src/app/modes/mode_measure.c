@@ -16,7 +16,8 @@ _Static_assert(MEASURE_FREQUENCY_HZ >= PWM_MIN_FREQUENCY_HZ &&
 #define START_DELAY_MS 2000U
 #define START_STABLE_V 0.2f // Bench settling band: at most 200 mV drift over the 2 s wait.
 #define START_HEADROOM_V 0.5f // Seed at least 500 mV above Vbus*(1-Dmax); no increase to Dmax.
-#define CONTROL_PERIOD_MS 40U
+#define CONTROL_PERIOD_MS 1U // 1000 ms/s / 1 ms = 1000 Hz.
+#define DIAGNOSTIC_PERIOD_MS 20U // 50 Hz diagnostics leave UART capacity for raw capture.
 #define CV_THRESHOLD 50.0f
 #define ABS_THRESHOLD 50.0f
 
@@ -39,10 +40,10 @@ static const mppt_config_t mppt_cfg = {
   .ki = 0.3f,
   .duty_min = 0,
   .duty_max = 700,
-  .po_period_ms = 100U,
+  .po_period_ms = 20U, // 1000 ms/s / 20 ms = 50 Hz when settled.
   .po_step_mv = 100U,
   .po_arrived_mv = 75U, // Bench assumption: +/-75 mV, less than one 100 mV perturbation.
-  .po_average_ms = 30U, // About 30 distinct millisecond observations per window.
+  .po_average_ms = 10U, // 20 ms period = 10 ms settling + 10 ms averaging.
   .po_stable_mv = 100U, // Bench assumption: <=100 mV peak-to-peak throughout the window.
   .po_stall_ms = 10U * 100U,
   .seed_fraction = 0.8f,
@@ -62,6 +63,7 @@ typedef enum {
 static measure_channel_state_t state;
 static uint32_t plug_time_ms;
 static uint32_t last_control_ms;
+static uint32_t last_diagnostic_ms;
 static uint32_t previous_frequency_hz;
 static bool frequency_owned;
 static float start_min_v, start_max_v;
@@ -88,6 +90,7 @@ mode_request_result_t mode_measure_begin(void) {
   state = MEASURE_WAIT_START;
   plug_time_ms = 0U;
   last_control_ms = HAL_GetTick();
+  last_diagnostic_ms = last_control_ms;
   return MODE_INIT_OK;
 }
 
@@ -160,12 +163,17 @@ mode_state_t mode_measure_service(bool stopping) {
 
   if (state == MEASURE_ON && sys.vbus_mv <= CV_THRESHOLD * 1000.0f) {
     mppt_observe(chan->id);
-    // Preserve the original feedback cadence while recording faster.
+    // Use fresh telemetry at up to 1000 PI updates/s; do not catch up late passes.
     if (HAL_GetTick() - last_control_ms >= CONTROL_PERIOD_MS) {
       last_control_ms = HAL_GetTick();
       mppt_service(chan->id);
       mppt_status_t status;
-      if (mppt_get_status(chan->id, &status)) measure_io_log_mppt(&status);
+      if (mppt_get_status(chan->id, &status) &&
+          ((status.flags & MPPT_UPDATED) ||
+           last_control_ms - last_diagnostic_ms >= DIAGNOSTIC_PERIOD_MS)) {
+        measure_io_log_mppt(&status);
+        last_diagnostic_ms = last_control_ms;
+      }
     }
     control_service(chan->id);
   }

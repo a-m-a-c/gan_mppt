@@ -16,7 +16,7 @@ channel_t channel_a, channel_b, channel_c, channel_d, channel_e;
 system_t sys;
 static uint32_t now;
 static bool owned, ready, io_failed, hw_fault;
-static unsigned starts, mppt_starts, ends;
+static unsigned starts, mppt_starts, ends, services;
 static uint16_t flags;
 static float seeded_v;
 static transport_frame_t frame;
@@ -57,11 +57,12 @@ void control_stop(uint32_t ch) { assert(ch == CHANNEL_A); channel_a.pwm.op_state
 void control_service(uint32_t ch) { assert(ch == CHANNEL_A); }
 void mppt_begin(uint32_t ch, const mppt_config_t *cfg) {
   assert(ch == CHANNEL_A && cfg->duty_max == 700);
+  assert(cfg->po_period_ms == 20 && cfg->po_average_ms == 10);
   seeded_v = channel_a.telem.vin_v * cfg->seed_fraction;
   assert(seeded_v >= sys.vbus_mv / 1000.0f * (1.0f - cfg->duty_max / 1000.0f) + .499f);
   mppt_starts++;
 }
-void mppt_service(uint32_t ch) { assert(ch == CHANNEL_A); }
+void mppt_service(uint32_t ch) { assert(ch == CHANNEL_A); services++; }
 void mppt_observe(uint32_t ch) { assert(ch == CHANNEL_A); }
 bool mppt_get_status(uint32_t ch, mppt_status_t *status) {
   assert(ch == CHANNEL_A);
@@ -70,6 +71,11 @@ bool mppt_get_status(uint32_t ch, mppt_status_t *status) {
 }
 void measure_io_log_mppt(const mppt_status_t *status) { assert(status); }
 bool mode_manual_duty_set(uint16_t duty) { (void)duty; return false; }
+bool mode_solar_five_configure_channels(uint16_t v, uint16_t s, uint16_t r, uint8_t m) { (void)v; (void)s; (void)r; (void)m; return true; }
+bool mode_solar_five_configure(uint16_t v, uint16_t s, uint16_t r) { (void)v; (void)s; (void)r; return true; }
+bool mode_efficiency_set_target(uint16_t mv) { (void)mv; return false; }
+bool mode_single_channel_mpp_cv_set_target(uint16_t mv) { (void)mv; return false; }
+bool mode_single_channel_mppt_cv_set_target(uint16_t mv) { (void)mv; return false; }
 bool mode_pi_test_set_target(uint16_t mv) { (void)mv; return false; }
 bool serial_take_next_frame(transport_frame_t *out) {
   if (!pending_frame) return false;
@@ -100,7 +106,7 @@ static void setup(uint32_t tick) {
   channel_a.pwm.frequency_hz = 300000;
   command_init();
   assert(mode_measure_begin() == MODE_INIT_OK);
-  assert(flags == MEASURE_START_GATED && channel_a.pwm.frequency_hz == 600000);
+  assert(flags == MEASURE_START_GATED && channel_a.pwm.frequency_hz == 300000);
 }
 static void stopped(void) {
   assert(!owned && !ready && ends == 1);
@@ -129,6 +135,13 @@ int main(void) {
     assert(starts == 0);
     for (unsigned n = 0; n < 3; n++) assert(pump(1, 27) == MODE_STATE_RUNNING);
     assert(starts == 1 && mppt_starts == 1 && fabsf(seeded_v - 21.6f) < .01f);
+    unsigned before = services;
+    for (unsigned n = 0; n < 1000; n++) pump(1, 27);
+    assert(services - before == 1000);
+    pump(0, 27);
+    assert(services - before == 1000);
+    pump(10, 27);
+    assert(services - before == 1001); // Late passes do not run catch-up updates.
     // On unplug/replug, the reference is seeded from the newly settled voltage.
     assert(pump(1, 0) == MODE_STATE_RUNNING);
     assert(channel_a.pwm.op_state == PWM_STATE_STOPPED);

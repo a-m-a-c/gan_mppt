@@ -69,9 +69,9 @@ def capture(supply: SPS5162X, port: str, steps: list[current_profile.CurrentStep
             max_lateness_s: float = 0.5, make_plots: bool = True,
             capture_command: str = "measure", command_queue=None,
             on_diagnostic=None, on_measurement_sample=None, startup_ready=None,
-            completion_ready=None) -> dict:
+            completion_ready=None, scope=None, finish_event=None) -> dict:
     steps = list(steps)
-    if capture_command not in ("measure", "pi_test"):
+    if capture_command not in ("measure", "pi_test", "efficiency", "mpp_cv", "mppt_cv"):
         raise ValueError("Unsupported gated capture command")
     current_profile.validate_profile(steps, voltage_limit_v, supply.max_voltage_v,
                                     supply.max_current_a, final_hold_s, max_lateness_s)
@@ -81,9 +81,12 @@ def capture(supply: SPS5162X, port: str, steps: list[current_profile.CurrentStep
         raise ValueError("Baseline and tail times must be finite and nonnegative")
     # 5 s startup timeout + setup/USB margin; reaching this cap is a failed capture.
     capture_seconds = pre_seconds + steps[-1].time_s + final_hold_s + post_seconds + 15.0
+    if scope is not None:
+        capture_seconds += 35.0 # Scope calibration/arming plus full 20 s record prefill.
     if capture_seconds > 3600:
         raise ValueError("Combined capture must fit within one hour")
-    suffix = "measure_pi_response" if capture_command == "pi_test" else "measure_mppt_profile"
+    suffix = {"efficiency": "measure_efficiency", "pi_test": "measure_pi_response",
+              "measure": "measure_mppt_profile", "mpp_cv": "measure_mpp_cv", "mppt_cv": "measure_mppt_cv"}[capture_command]
     folder = Path(output_dir) / f"{datetime.now().astimezone():%Y%m%d-%H%M%S-%f}_{suffix}"
     folder.mkdir(parents=True, exist_ok=False)
     print(f"Measurement folder: {folder}", flush=True)
@@ -110,7 +113,8 @@ def capture(supply: SPS5162X, port: str, steps: list[current_profile.CurrentStep
             uart.setdefault("error", "Measurement startup released before the first nonzero source setting was verified")
             abort.set()
         unexpected_mode = (row["channel"] != "A" or bool(row["flags"] & measure.IV_SWEEP)
-                           or bool(row["flags"] & measure.PI_TEST) != (capture_command == "pi_test"))
+                           or (row["flags"] & (measure.PI_TEST | measure.EFFICIENCY | measure.MPP_CV | measure.MPPT_CV)) !=
+                           {"measure": 0, "pi_test": measure.PI_TEST, "efficiency": measure.EFFICIENCY, "mpp_cv": measure.MPP_CV, "mppt_cv": measure.MPPT_CV}[capture_command])
         if row["fault"] or row["restore_failed"] or unexpected_mode or (row["end"] and not stop.is_set()):
             uart.setdefault("error", f"Unexpected MCU record: channel={row['channel']}, flags=0x{row['flags']:04X}")
             abort.set()
@@ -185,17 +189,22 @@ def capture(supply: SPS5162X, port: str, steps: list[current_profile.CurrentStep
             if time.monotonic() >= deadline:
                 raise TimeoutError("No valid channel A UART data within 5 s; supply remains off")
         wait(pre_seconds)
+        if scope is not None:
+            scope.arm(steps[-1].time_s + final_hold_s)
         print(f"Recording; starting {steps[0].current_a:g} -> {steps[-1].current_a:g} A "
               f"profile; final step at {steps[-1].time_s:g} s, then hold {final_hold_s:g} s", flush=True)
         result["profile"] = current_profile.run_current_profile(
             supply, steps, voltage_limit_v=voltage_limit_v, final_hold_s=final_hold_s,
             max_lateness_s=max_lateness_s, capture_folder=folder, clock_origin=uart["origin"],
-            stop_event=abort, make_plots=False, on_setpoint=on_setpoint,
-            on_complete=stop_before_source_off if capture_command == "pi_test" else None)
+            stop_event=abort, make_plots=False, on_setpoint=on_setpoint, finish_event=finish_event,
+            on_complete=stop_before_source_off if capture_command in ("pi_test", "efficiency", "mpp_cv", "mppt_cv") else None)
         if not result["profile"]["complete"]:
             raise SupplyError("Supply profile failed; see summary.json")
-        if capture_command != "pi_test":
+        if capture_command not in ("pi_test", "efficiency", "mpp_cv", "mppt_cv"):
             wait(post_seconds)
+        if result["active_samples"] == 0:
+            raise SupplyError("Profile ended without PWM switching; provide an initial steady source hold "
+                              "for the firmware's 2 s input-voltage settling gate")
     except BaseException as error:
         result["error"] = f"{type(error).__name__}: {error}"
         result["interrupted"] = isinstance(error, KeyboardInterrupt)
@@ -233,6 +242,12 @@ def capture(supply: SPS5162X, port: str, steps: list[current_profile.CurrentStep
                                    ("sequence_gaps", "crc_errors", "firmware_dropped", "firmware_errors",
                                     "mppt_sequence_gaps", "mppt_firmware_dropped")}
         result["finished_utc"] = datetime.now(timezone.utc).isoformat()
+        if scope is not None:
+            try:
+                result["scope"] = scope.save_capture(folder)
+            except BaseException as error:
+                result["scope_error"] = f"{type(error).__name__}: {error}"
+                result["complete"] = False
         manifest = folder / "run.json"
         manifest.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
         # Plot only after hardware shutdown and UART file closure.
@@ -257,6 +272,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--port", required=True, help="MCU UART port, e.g. COM6; disconnect the bench website first")
     parser.add_argument("--resource", help="SPS5162X VISA resource; defaults to the sole USB supply")
+    parser.add_argument("--scope", action="store_true", help="Arm WS3024 and save scope.png; C4 differential probe at x50")
+    parser.add_argument("--scope-resource", help="Optional WaveSurfer VISA address (requires --scope)")
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--ramp", type=float, nargs=2, metavar=("START_A", "END_A"),
                         help="Ramp endpoints in A (default 0.5 8)")
@@ -273,14 +290,26 @@ def main() -> int:
     parser.add_argument("--max-lateness", type=float, default=0.5)
     parser.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / "captures")
     args = parser.parse_args()
+    scope = None
     try:
         steps = (current_profile.load_steps(args.profile) if args.profile else
                  current_profile.ramp_steps(*(args.ramp or (0.5, 8.0)), args.duration, args.interval))
+        if args.scope_resource and not args.scope:
+            parser.error("--scope-resource requires --scope")
         with SPS5162X.open(args.resource) as supply:
-            result = capture(supply, args.port, steps, output_dir=args.output,
-                             voltage_limit_v=args.voltage, pre_seconds=args.pre_seconds,
-                             final_hold_s=args.final_hold, post_seconds=args.post_seconds,
-                             max_lateness_s=args.max_lateness)
+            try:
+                if args.scope:
+                    from wavesurfer import WaveSurfer
+                    # PSU discovery must finish before opening another VISA resource.
+                    scope = WaveSurfer.open(args.scope_resource, manager=supply._manager)
+                result = capture(supply, args.port, steps, output_dir=args.output,
+                                 voltage_limit_v=args.voltage, pre_seconds=args.pre_seconds,
+                                 final_hold_s=args.final_hold, post_seconds=args.post_seconds,
+                                 max_lateness_s=args.max_lateness, scope=scope)
+            finally:
+                if scope is not None:
+                    scope.close()
+                    scope = None
         measurement = result["measurement"]
         rate = measurement.get("received_rate_hz")
         rate_text = f" at {rate:.1f} Hz" if rate is not None else ""
@@ -289,9 +318,11 @@ def main() -> int:
         print(f"Supply OFF confirmed: {result['output_off_confirmed']}; "
               f"MCU END received: {measurement.get('end_received', False)}")
         print(f"MPPT diagnostics: {measurement.get('mppt_records', 0)} records in measure_mppt.csv")
-        if not measurement.get('mppt_records', 0):
+        if not measurement.get('mppt_records', 0) and result.get('active_samples', 0):
             print("No MPPT diagnostics received; check that the new firmware was flashed.")
-        for key in ("error", "uart_error", "shutdown_error", "plot_errors"):
+        elif not result.get('active_samples', 0):
+            print("No active MPPT samples: the run did not reach switching.")
+        for key in ("error", "uart_error", "shutdown_error", "plot_errors", "scope_error"):
             if key in result:
                 print(f"{key}: {result[key]}")
         if any(result["data_quality"].values()):

@@ -11,6 +11,12 @@
 
 channel_t channel_a, channel_b, channel_c, channel_d, channel_e;
 system_t sys;
+bool mode_solar_five_configure_channels(uint16_t v, uint16_t s, uint16_t r, uint8_t m) { (void)v; (void)s; (void)r; (void)m; return true; }
+bool mode_solar_five_configure(uint16_t v, uint16_t s, uint16_t r) { (void)v; (void)s; (void)r; return true; }
+bool mode_efficiency_set_target(uint16_t mv) { (void)mv; return false; }
+bool mode_single_channel_mpp_cv_set_target(uint16_t mv) { (void)mv; return false; }
+static uint16_t combined_target;
+bool mode_single_channel_mppt_cv_set_target(uint16_t mv) { combined_target = mv; return true; }
 bool mode_pi_test_set_target(uint16_t mv) { (void)mv; return false; }
 static uint32_t now, last_write;
 static bool fault, bypass, reject_step, reject_start;
@@ -222,5 +228,15 @@ int main(void) {
   assert(system_command_requested_mode() == MODE_NONE && mode_manual_duty_target() == 589);
   assert(mode_manual_duty_service(system_command_received(SYSTEM_COMMAND_STOP)) == MODE_STATE_EXIT);
   stopped();
+  command_flush_all();
+  frame(0x1A, 1, 0); service_commands();
+  assert(system_command_requested_mode() == MODE_NONE);
+  frame(0x1A, 0, 0); service_commands();
+  assert(system_command_requested_mode() == MODE_SINGLE_CHANNEL_MPPT_CV);
+  command_flush_all();
+  frame(0x1B, 2, 48000); service_commands(); assert(combined_target == 48000);
+  frame(0x1B, 1, 47000); service_commands(); assert(combined_target == 48000);
+  frame(0x03, 0, 0); frame(0x1B, 2, 47000); frame(0x1A, 0, 0); service_commands();
+  assert(combined_target == 48000 && system_command_requested_mode() == MODE_NONE);
   puts("Manual duty lifecycle, command and protection checks passed");
 }

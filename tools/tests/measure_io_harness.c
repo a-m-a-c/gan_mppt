@@ -145,6 +145,19 @@ static void until_ready(void) {
 }
 
 int main(void) {
+  setup(); measure_io_end(); finish();
+  sample_packets = final_packets = 0U;
+  restart_count = stream_count = 0U;
+  assert(measure_io_begin_efficiency(0));
+  measure_io_set_flags(MEASURE_EFFICIENCY | MEASURE_START_GATED);
+  until_ready();
+  assert(registers[0][1] == 0xBB6AU && registers[1][1] == 0xBB6AU);
+  for (unsigned i = 0; i < 4000; i++) pump();
+  assert(sample_packets >= 10U && sample_packets <= 11U);
+  assert(!measure_io_failed());
+  measure_io_end(); finish();
+  assert(final_flags == (MEASURE_END | MEASURE_EFFICIENCY | MEASURE_START_GATED));
+
   for (unsigned cancel_at = 0; cancel_at < 60; cancel_at++) {
     setup();
     for (unsigned i = 0; i < cancel_at; i++) pump();

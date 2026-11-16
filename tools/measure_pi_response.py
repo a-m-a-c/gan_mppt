@@ -22,7 +22,9 @@ from sps5162x import SPS5162X
 
 
 class TargetSequence:
-    def __init__(self, targets: list[float], hold: float):
+    def __init__(self, targets: list[float], hold: float, *, efficiency: bool = False):
+        self.mode_flag = measure.EFFICIENCY if efficiency else measure.PI_TEST
+        self.target_command = "efficiency_target" if efficiency else "pi_target"
         if (not targets or not math.isfinite(hold) or hold < 1 or len(targets) * hold > 150
                 or any(not math.isfinite(v) or not 2 <= v <= 30.5 or
                        abs(v * 1000 - round(v * 1000)) > 1e-6 for v in targets)):
@@ -43,7 +45,7 @@ class TargetSequence:
     def sample(self, row: dict) -> None:
         if row["end"] or row["fault"]:
             return
-        if row["channel"] != "A" or not row["flags"] & measure.PI_TEST:
+        if row["channel"] != "A" or not row["flags"] & self.mode_flag:
             raise ValueError("PI-test firmware identifier missing; flash the new build")
         now = row["t_host_s"]
         if self.pending_since is not None and now - self.pending_since > 2:
@@ -61,7 +63,7 @@ class TargetSequence:
         if row["valid"] and wanted > self.sent:
             if self.sent != self.acknowledged:
                 raise TimeoutError("Previous reference still unacknowledged")
-            self.queue.put(console.encode(console.OPCODES["pi_target"], self.targets[wanted].to_bytes(2, "little")))
+            self.queue.put(console.encode(console.OPCODES[self.target_command], self.targets[wanted].to_bytes(2, "little")))
             self.sent = wanted
             self.pending_since = now
             self.events.append({"index": wanted, "target_mv": self.targets[wanted], "queued_host_s": now})

@@ -21,8 +21,8 @@ control_config_t control_cfg = {
 };
 
 static const mppt_config_t mppt_cfg = {
-  .kp = 0.002f,
-  .ki = 0.3f,
+  .kp = 0.001f,
+  .ki = 0.15f,
   .duty_min = 0,
   .duty_max = 700,
   .po_period_ms = 100U,
@@ -42,9 +42,10 @@ typedef enum {
 } control_phase_t;
 
 static control_phase_t current_phase;
+static uint8_t channel_mask = 31U;
 
-#define CV_THRESHOLD 50.0f
-#define ABS_THRESHOLD 50.0f
+#define CV_THRESHOLD 50.4f
+#define ABS_THRESHOLD 50.4f
 
 // Channel state machine to track plugging and starting.
 typedef enum {
@@ -66,6 +67,7 @@ static auto_channel_t auto_e;
 
 // FSM to deal with channel state transition logic, main logic done in main loop based on state.
 static void channel_fsm_service(auto_channel_t *auto_chan, channel_t *chan) {
+  if (!(channel_mask & (1U << chan->id))) return;
   switch (auto_chan->state) {
     case AUTO_CHANNEL_UNPLUGGED:
       if (chan->telem.vin_v > 5.0) {
@@ -99,12 +101,24 @@ static void channel_fsm_service(auto_channel_t *auto_chan, channel_t *chan) {
 }
 
 static void channel_control_service(const auto_channel_t *auto_chan, const channel_t *chan) {
+  if (!(channel_mask & (1U << chan->id))) return;
   if (auto_chan->state != AUTO_CHANNEL_ON || current_phase != CONTROL_PHASE_MPPT) return;
   mppt_service(chan->id);
   control_service(chan->id);
 }
 
 mode_request_result_t mode_auto_begin(void) {
+  return mode_auto_begin_channels(31U);
+}
+
+mode_request_result_t mode_auto_begin_channels(uint8_t mask) {
+  if (!mask || (mask & ~31U)) return MODE_INIT_REFUSED;
+  channel_mask = mask;
+  control_cfg.channel_a_enabled = (mask & 1U) != 0U;
+  control_cfg.channel_b_enabled = (mask & 2U) != 0U;
+  control_cfg.channel_c_enabled = (mask & 4U) != 0U;
+  control_cfg.channel_d_enabled = (mask & 8U) != 0U;
+  control_cfg.channel_e_enabled = (mask & 16U) != 0U;
   control_init(&control_cfg);
   auto_a = (auto_channel_t){ .state = AUTO_CHANNEL_UNPLUGGED, .plug_time_ms = 0 };
   auto_b = (auto_channel_t){ .state = AUTO_CHANNEL_UNPLUGGED, .plug_time_ms = 0 };

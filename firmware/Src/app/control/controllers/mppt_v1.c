@@ -76,8 +76,11 @@ void mppt_observe(uint32_t channel) {
   if (tick - state->observed_tick > 3U) state->window_count = 0U;
   state->observed_tick = tick;
   const float mv = sample->vin_v * 1000.0f;
-  // Exclude the first 20 ms after each perturbation, even if already in band.
-  if ((int32_t)(tick - state->last_po_ms) < 20 ||
+  // Reserve the averaging window within the period, with at most 20 ms blanking.
+  const uint32_t available_ms = state->config->po_period_ms > state->config->po_average_ms ?
+    state->config->po_period_ms - state->config->po_average_ms : 0U;
+  const uint32_t settling_ms = available_ms < 20U ? available_ms : 20U;
+  if ((int32_t)(tick - state->last_po_ms) < (int32_t)settling_ms ||
       fabsf(mv - state->vin_po.target) > state->config->po_arrived_mv) {
     state->window_count = 0U;
     return;
@@ -109,10 +112,11 @@ void mppt_service(uint32_t channel) {
   const bool arrived = abs_diff(vin_mv, (uint32_t)state->vin_po.target) <= config->po_arrived_mv;
   const bool stalled = now - state->last_po_ms >= config->po_stall_ms;
   // A timeout must not turn an unsettled sample into a power comparison.
-  // 20 samples / 30 ms minimum window tolerates occasional missed millisecond slots.
+  // Require two thirds of the nominal millisecond observations (rounded up).
+  const uint32_t minimum_samples = (config->po_average_ms * 2U + 2U) / 3U;
   const bool averaged = config->po_average_ms != 0U;
   const bool settled = averaged ?
-    (state->window_count >= 20U && now - state->observed_tick <= 3U &&
+    (state->window_count >= minimum_samples && now - state->observed_tick <= 3U &&
      state->observed_tick - state->window_start >= config->po_average_ms) :
     (arrived || stalled);
   state->status.flags = settled ? MPPT_SETTLED : 0U;

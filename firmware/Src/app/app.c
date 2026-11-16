@@ -20,6 +20,10 @@
 #include "diode_bypass.h"
 #include "mode_measure.h"
 #include "mode_pi_test.h"
+#include "mode_single_channel_mpp_cv.h"
+#include "mode_single_channel_mppt_cv.h"
+#include "mode_efficiency.h"
+#include "mode_solar_five.h"
 #include "mode_manual_duty.h"
 #include "mode_measure_iv_sweep.h"
 #include "measure_io.h"
@@ -159,12 +163,18 @@ void app_loop(void) {
     mode_manual_duty_end();
     sys.mode = MODE_NONE;
   }
+  if (sys.mode == MODE_SOLAR_FIVE && sys.state != SYSTEM_STATE_ACTIVE) mode_solar_five_end();
   analog_service();
   status_service();
   if (measure_io_owned()) {
     if (sys.state != SYSTEM_STATE_ACTIVE ||
-        (sys.mode != MODE_MEASURE && sys.mode != MODE_MEASURE_IV_SWEEP && sys.mode != MODE_PI_TEST)) {
-      if (sys.mode == MODE_PI_TEST) mode_pi_test_end();
+        (sys.mode != MODE_MEASURE && sys.mode != MODE_MEASURE_IV_SWEEP &&
+         sys.mode != MODE_PI_TEST && sys.mode != MODE_EFFICIENCY &&
+         sys.mode != MODE_SINGLE_CHANNEL_MPP_CV && sys.mode != MODE_SINGLE_CHANNEL_MPPT_CV)) {
+      if (sys.mode == MODE_SINGLE_CHANNEL_MPPT_CV) mode_single_channel_mppt_cv_end();
+      else if (sys.mode == MODE_SINGLE_CHANNEL_MPP_CV) mode_single_channel_mpp_cv_end();
+      else if (sys.mode == MODE_EFFICIENCY) mode_efficiency_end();
+      else if (sys.mode == MODE_PI_TEST) mode_pi_test_end();
       else if (sys.mode == MODE_MEASURE_IV_SWEEP) mode_measure_iv_sweep_end();
       else mode_measure_end();
     }

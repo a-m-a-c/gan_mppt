@@ -1,0 +1,17 @@
+{
+  "capture": "C:\\Users\\angus\\workspace\\gan_mppt_firmware\\captures\\mppt_cv_test\\target_47p5V_600kHz_taper_0p5A\\20261108-171530-735703_measure_mppt_cv",
+  "time_window_mcu_s": [
+    10,
+    1000
+  ],
+  "cv_entry_mcu_s": 508.045604,
+  "displayed_signals": [
+    "vout",
+    "iout"
+  ],
+  "processing": "100 ms bin means, then centred 10-sample moving average (1 s); valid windows only; no interpolation",
+  "target_v": 47.5,
+  "pwm_frequency_hz": 600000,
+  "figure_width_cm": 22.14,
+  "figure_height_cm": 8.89
+}
