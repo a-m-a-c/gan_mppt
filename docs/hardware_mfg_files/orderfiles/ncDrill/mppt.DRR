@@ -1,0 +1,23 @@
+----------------------------------------------------------------------------------------------------------------------------------
+NCDrill File Report For: mppt.PcbDoc   19/07/2026  8:54:26 PM
+----------------------------------------------------------------------------------------------------------------------------------
+
+Layer Pair : Top Layer to Bottom Layer
+ASCII RoundHoles File : mppt-RoundHoles.TXT
+ASCII SlotHoles File : mppt-SlotHoles.TXT
+
+Tool       Hole Size               Hole Tolerance               Hole Type       Hole Count   Plated         Tool Travel
+----------------------------------------------------------------------------------------------------------------------------------
+T1      0.2mm (8mil)                                              Round             4         PTH        20.37mm (0.80inch)
+T2      0.203mm (8mil)                                            Round             350       PTH        742.64mm (29.24inch)
+T3      0.305mm (12mil)                                           Round             2197      PTH        4920.80mm (193.73inch)
+T4      0.6mm (24mil)                                             Slot              4         PTH        45.11mm (1.78inch)
+T5      0.65mm (26mil)                                            Slot              4         PTH        35.21mm (1.39inch)
+T6      1mm (39mil)                                               Round             5         PTH        10.16mm (0.40inch)
+T7      1.02mm (40mil)                                            Round             6         PTH        12.70mm (0.50inch)
+T8      1.524mm (60mil)                                           Slot              10        PTH        387.12mm (15.24inch)
+T9      3.2mm (126mil)                                            Round             10        NPTH       824.99mm (32.48inch)
+----------------------------------------------------------------------------------------------------------------------------------
+Totals                                                                              2590
+
+Total Processing Time (hh:mm:ss) : 00:00:00

@@ -6,7 +6,7 @@ import sys
 from dataclasses import dataclass, field as dc_field
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import console  # noqa: E402
 
 

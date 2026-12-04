@@ -1,0 +1,13 @@
+Output: NC Drill Files
+Type  : NC Drill
+From  : Project [SR8_MPPT.PrjPcb]
+   Generated File[mppt-RoundHoles.TXT]
+   Generated File[mppt-SlotHoles.TXT]
+   Generated File[mppt.LDP]
+   Generated File[mppt.DRR]
+
+
+Files Generated   : 4
+Documents Printed : 0
+
+Finished Output Generation At 8:54:26 PM On 19/07/2026
