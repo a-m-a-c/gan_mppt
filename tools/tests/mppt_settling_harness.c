@@ -126,6 +126,24 @@ int main(void) {
   assert(commanded<700); // saturation does not trap the integrator
   config.preserve_pi_fraction=false;
 
+  // A settled input supports one decision each 20 ms, never before the window ends.
+  config.po_period_ms=20;
+  config.po_average_ms=10;
+  config.preserve_pi_fraction=true;
+  begin(0);
+  for(uint32_t t=1;t<=100;t++) {
+    observe(t,mppt_a.vin_po.target/1000.0f,1);
+    mppt_service(CHANNEL_A);
+    channel_a.pwm.duty_applied=commanded;
+    assert(mppt_a.status.decisions==t/20);
+  }
+  // An unsettled input still cannot force a decision at the faster cadence.
+  begin(0);
+  for(uint32_t t=1;t<=1100;t++) {
+    observe(t,23,1); mppt_service(CHANNEL_A);
+  }
+  assert(mppt_a.status.decisions==0);
+
   config.po_average_ms=0;
   begin(0);
   observe(1001,23,1); mppt_service(CHANNEL_A);

@@ -97,14 +97,14 @@ static void setup(uint32_t tick) {
   starts = mppt_starts = ends = 0;
   flags = 0;
   sys.vbus_mv = 45000;
-  channel_a.pwm.frequency_hz = 300000;
+  channel_a.pwm.frequency_hz = 400000;
   command_init();
   assert(mode_measure_begin() == MODE_INIT_OK);
-  assert(flags == MEASURE_START_GATED && channel_a.pwm.frequency_hz == 600000);
+  assert(flags == MEASURE_START_GATED && channel_a.pwm.frequency_hz == 300000);
 }
 static void stopped(void) {
   assert(!owned && !ready && ends == 1);
-  assert(channel_a.pwm.op_state != PWM_STATE_RUNNING && channel_a.pwm.frequency_hz == 300000);
+  assert(channel_a.pwm.op_state != PWM_STATE_RUNNING && channel_a.pwm.frequency_hz == 400000);
 }
 
 int main(void) {
