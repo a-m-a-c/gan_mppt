@@ -43,6 +43,10 @@ void mppt_begin(uint32_t channel, const mppt_config_t *config);
 // Call between control updates; accepts at most one fresh sample per millisecond.
 void mppt_observe(uint32_t channel);
 void mppt_service(uint32_t channel);
+// Fresh samples only; track an external duty ceiling and discard curtailed P&O history.
+uint16_t mppt_service_limited(uint32_t channel, uint16_t duty_ceiling, bool pause_search);
+// Reseed from measured Vin and align the input PI with applied duty.
+void mppt_restart_search(uint32_t channel);
 bool mppt_get_status(uint32_t channel, mppt_status_t *status);
 
 #endif
